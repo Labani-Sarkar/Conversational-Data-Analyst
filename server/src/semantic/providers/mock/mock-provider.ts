@@ -194,6 +194,74 @@ function resolveMetric(
   return metric;
 }
 
+// ---------------------------------------------------------------- unrecognised qualifiers
+
+/** Words that may precede an entity noun without changing which rows are counted. */
+const NEUTRAL_MODIFIERS = new Set([
+  'each', 'every', 'these', 'those', 'both', 'individual', 'any', 'specific', 'other', 'many', 'most',
+  'per', 'which', 'what', 'how', 'unique', 'distinct', 'total', 'overall', 'bank', 'banking',
+]);
+/** Prepositions and conjunctions end a qualifier ("rate for | women customers", "region and | month"). */
+const QUALIFIER_BOUNDARY = new Set([
+  'for', 'in', 'from', 'at', 'on', 'with', 'to', 'among', 'across', 'between', 'by', 'and', 'or', 'vs', 'versus',
+  'than', 'within', 'over', 'under', 'into', 'about', 'during', 'is', 'are', 'was', 'were',
+]);
+const SUB_MONTH = new Set(['yesterday', 'today', 'tomorrow', 'tonight', 'day', 'days', 'daily', 'week', 'weeks', 'weekly', 'weekend', 'hour', 'hours', 'hourly']);
+const PERIOD = /^(q[1-4]|quarter|quarters|quarterly|h[12]|fy\d{2,4}|(19|20)\d{2})$/;
+
+/**
+ * Rejects questions whose meaning depends on words the parser could not use, instead of
+ * silently answering a broader question ("approval rate for women customers" is not the
+ * overall approval rate).
+ */
+function unusedQualifier(units: readonly Unit[], consumed: ReadonlySet<number>, metric: MetricDef): IntentResult | null {
+  const unknown = (u: Unit | undefined): u is Unit => !!u && u.signals.length === 0 && !consumed.has(u.start) && !isFiller(u);
+  const words = (u: Unit) => u.tokens.join(' ');
+  const dims = Object.values(DIMENSIONS).filter((d) => supportsDimension(metric.entity, d.id));
+
+  const subMonth = units.find((u) => unknown(u) && SUB_MONTH.has(u.tokens[0]!));
+  if (subMonth) {
+    return unsupported(`Data is available by month, so I can't answer for "${words(subMonth)}".`, [
+      `${metric.label} last month`, `${metric.label} by month`, `${metric.label} last quarter`,
+    ]);
+  }
+  const period = units.find((u) => unknown(u) && PERIOD.test(u.tokens[0]!));
+  if (period) {
+    return unsupported(
+      `I can apply one continuous time range and break results down by month only, so "${words(period)}" couldn't be used.`,
+      [`${metric.label} from October to March`, `${metric.label} by month`],
+    );
+  }
+  for (const [i, u] of units.entries()) {
+    if (!get(u, 'groupCue')) continue;
+    const next = neighbour(units, i, 1, 2);
+    if (unknown(next)) {
+      return unsupported(
+        `I can't break ${metric.label.toLowerCase()} down by "${words(next)}". Available breakdowns: ${dims.map((d) => d.label.toLowerCase()).join(', ')}.`,
+        dims.slice(0, 3).map((d) => `${metric.label} by ${d.label.toLowerCase()}`),
+      );
+    }
+  }
+  for (const [i, u] of units.entries()) {
+    const d = get(u, 'dimension');
+    if (!d || d.implicit) continue;
+    const qualifier: Unit[] = [];
+    for (let j = i - 1; j >= 0 && unknown(units[j]); j--) {
+      const word = units[j]!.tokens[0]!;
+      if (QUALIFIER_BOUNDARY.has(word)) break;
+      if (!NEUTRAL_MODIFIERS.has(word)) qualifier.unshift(units[j]!);
+    }
+    if (qualifier.length > 0) {
+      const filterable = Object.values(FILTERS).filter((f) => f.entities.includes(metric.entity)).map((f) => f.label.toLowerCase());
+      return unsupported(
+        `I can't narrow ${words(u)} by "${qualifier.map(words).join(' ')}": that isn't in the data. You can filter by ${filterable.join(', ')}.`,
+        [`${metric.label} for Retail customers`, `${metric.label} by segment`, `${metric.label} by branch`],
+      );
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- main
 
 export function interpret(question: string, ctx: SemanticContext): IntentResult {
@@ -250,6 +318,8 @@ export function interpret(question: string, ctx: SemanticContext): IntentResult 
   const suffix = groupBy.length ? ` by ${groupBy.map((d) => DIMENSIONS[d].label.toLowerCase()).join(' and ')}` : '';
   const metric = resolveMetric(units, filters, suffix, notes);
   if (!('id' in metric)) return metric;
+  const unused = unusedQualifier(units, time?.consumed ?? new Set(), metric);
+  if (unused) return unused;
 
   // Sorting and limits
   let direction: 'asc' | 'desc' | null = null;
@@ -266,7 +336,10 @@ export function interpret(question: string, ctx: SemanticContext): IntentResult 
   } else if (order) {
     direction = order.direction;
     const whichIdx = units.findIndex((u) => get(u, 'which'));
-    const n = whichIdx >= 0 ? parseCount(units[whichIdx + 1]?.tokens[0]) : null;
+    // "which 5 customers …" or a count right before the grouped dimension ("five customers with the largest …").
+    const primaryIdx = primary ? units.indexOf(primary.unit) : -1;
+    const n = (whichIdx >= 0 ? parseCount(units[whichIdx + 1]?.tokens[0]) : null)
+      ?? (primaryIdx > 0 ? parseCount(units[primaryIdx - 1]!.tokens.at(-1)) : null);
     const via = primary?.via;
     if (n !== null) limit = n;
     else if (singular && (via === 'which' || via === 'with')) limit = 1;

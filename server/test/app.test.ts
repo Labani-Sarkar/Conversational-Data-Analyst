@@ -1,17 +1,10 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { ApiErrorSchema, ChatResponseSchema, HealthResponseSchema, IntentResponseSchema } from '@cda/shared';
-import { createApp } from '../src/app.js';
-import { openDb } from '../src/db/client.js';
-import { seedIfEmpty } from '../src/db/seed/index.js';
-import { createIntentEngine, createProvider, loadSemanticContext } from '../src/semantic/index.js';
-import { createStubAnalyst } from '../src/services/analyst.js';
+import { createTestContext } from './helpers.js';
 
-const db = openDb(':memory:');
-seedIfEmpty(db);
-const intents = createIntentEngine(createProvider('mock'), loadSemanticContext(db));
-const app = createApp({ db, analyst: createStubAnalyst(db), intents });
-afterAll(() => db.close());
+const { app, cleanup } = createTestContext();
+afterAll(cleanup);
 
 describe('server', () => {
   it('GET /api/health reports ok', async () => {

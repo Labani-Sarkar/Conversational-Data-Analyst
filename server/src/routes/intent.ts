@@ -13,9 +13,9 @@ export function intentRouter(engine: IntentEngine): Router {
       throw new HttpError(400, 'VALIDATION_ERROR', 'Invalid request body', z.flattenError(parsed.error));
     }
     try {
-      const result = await engine.parse(parsed.data.question);
+      const { result, provider } = await engine.parseWithSource(parsed.data.question);
       const body: IntentResponse = {
-        provider: engine.provider,
+        provider,
         result,
         interpretation: result.kind === 'query' ? describeIntent(result.intent, engine.context) : null,
       };

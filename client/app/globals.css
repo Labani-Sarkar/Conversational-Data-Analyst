@@ -1,27 +1,142 @@
+/* ------------------------------------------------------------------ tokens */
 :root {
-  --bg: #f8fafc;
-  --fg: #0f172a;
-  --muted: #64748b;
-  --border: #e2e8f0;
-  --accent: #2563eb;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  color: var(--fg);
-  background: var(--bg);
+  color-scheme: light;
+
+  /* Brand: navy + teal */
+  --navy-950: #071427;
+  --navy-900: #0b1f3a;
+  --navy-800: #11294a;
+  --navy-700: #1a3a63;
+  --navy-600: #1e4b85;
+  --navy-500: #2563b0;
+  --navy-100: #e1e9f5;
+  --navy-50: #f1f5fb;
+  --teal-700: #0f766e;
+  --teal-600: #0d9488;
+  --teal-500: #14b8a6;
+  --teal-100: #ccfbf1;
+  --teal-50: #effcfa;
+
+  /* Neutrals (cool) */
+  --gray-0: #ffffff;
+  --gray-25: #f9fafb;
+  --gray-50: #f4f6f9;
+  --gray-100: #edf0f4;
+  --gray-200: #e1e6ed;
+  --gray-300: #cbd3de;
+  --gray-400: #97a3b4;
+  --gray-500: #677486;
+  --gray-600: #4b5668;
+  --gray-700: #374152;
+  --gray-900: #141b27;
+
+  /* Status (reserved: never used as chart series) */
+  --red-700: #b42318;
+  --red-200: #fecdca;
+  --red-50: #fef3f2;
+  --amber-700: #a15c07;
+  --amber-200: #fbe3a6;
+  --amber-50: #fffaeb;
+
+  /* Roles */
+  --canvas: var(--gray-25);
+  --surface: var(--gray-0);
+  --surface-subtle: var(--gray-50);
+  --border: var(--gray-200);
+  --border-strong: var(--gray-300);
+  --text-primary: var(--gray-900);
+  --text-secondary: var(--gray-600);
+  --text-muted: var(--gray-500);
+  --accent: var(--teal-600);
+  --accent-hover: var(--teal-700);
+  --focus: var(--teal-500);
+
+  /* Chart categorical slots: validated order (dataviz validator, light surface) */
+  --series-1: #2563b0;
+  --series-2: #0d9488;
+  --series-3: #f47230;
+  --series-4: #6a4ce2;
+  --series-5: #f2a600;
+  --series-6: #ec4647;
+  --series-7: #008a17;
+  --series-8: #ee7fac;
+
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.05);
+  --shadow: 0 1px 3px rgb(16 24 40 / 0.07), 0 1px 2px rgb(16 24 40 / 0.04);
+  --shadow-lg: 0 16px 40px -12px rgb(11 31 58 / 0.22);
+
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+
+  --sidebar-width: 272px;
+  --content-width: 880px;
 }
-* { box-sizing: border-box; }
-body { margin: 0; }
-.container { max-width: 880px; margin: 0 auto; padding: 32px 16px; }
-h1 { margin: 0 0 4px; font-size: 1.5rem; }
-.muted { color: var(--muted); margin: 0 0 24px; }
-.messages { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 12px; }
-.msg { padding: 12px 16px; border-radius: 10px; border: 1px solid var(--border); background: #fff; }
-.msg p { margin: 0; }
-.msg-user { background: #eff6ff; border-color: #bfdbfe; justify-self: end; max-width: 80%; }
-.msg-error { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
-.chart { margin-top: 12px; }
-details { margin-top: 8px; }
-pre { overflow-x: auto; background: #f1f5f9; padding: 8px; border-radius: 6px; font-size: 0.8rem; }
-.composer { display: flex; gap: 8px; }
-.composer input { flex: 1; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font: inherit; }
-.composer button { padding: 10px 18px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
-.composer button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ------------------------------------------------------------------ base */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+textarea,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

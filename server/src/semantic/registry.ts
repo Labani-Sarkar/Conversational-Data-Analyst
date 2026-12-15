@@ -1,4 +1,4 @@
-import type { DimensionId, FilterField, MetricId, TimeRange } from '@cda/shared';
+import type { DimensionId, FilterField, MetricId, MetricUnit, TimeRange } from '@cda/shared';
 import type { Db } from '../db/client.js';
 
 /**
@@ -10,7 +10,7 @@ import type { Db } from '../db/client.js';
 export type Entity = 'applications' | 'transactions';
 export type Measure = 'count' | 'value' | 'average' | 'rate';
 export type Outcome = 'approved' | 'rejected';
-export type Unit = 'count' | 'percent' | 'paise';
+export type Unit = MetricUnit;
 
 export interface MetricDef {
   id: MetricId;
@@ -21,6 +21,8 @@ export interface MetricDef {
   /** Semantic signature used to compose a metric from concepts (entity × measure × outcome). */
   signature: { measure: Measure; outcome?: Outcome };
   synonyms: readonly string[];
+  /** Defined only over successful transactions (failed/pending/reversed carry no settled value). */
+  successfulOnly?: boolean;
 }
 
 export const METRICS: Record<MetricId, MetricDef> = {
@@ -51,18 +53,18 @@ export const METRICS: Record<MetricId, MetricDef> = {
   },
   transaction_count: {
     id: 'transaction_count', label: 'Transaction count', entity: 'transactions', unit: 'count',
-    description: 'Number of transactions.',
+    description: 'Number of transactions (successful only unless a status is specified).',
     signature: { measure: 'count' }, synonyms: ['number of transactions', 'transaction volume'],
   },
   transaction_value: {
     id: 'transaction_value', label: 'Transaction value', entity: 'transactions', unit: 'paise',
-    description: 'Total amount transacted.',
-    signature: { measure: 'value' }, synonyms: ['total transaction value', 'amount transacted'],
+    description: 'Total amount of successful transactions.',
+    signature: { measure: 'value' }, synonyms: ['total transaction value', 'amount transacted'], successfulOnly: true,
   },
   average_transaction_value: {
     id: 'average_transaction_value', label: 'Average transaction value', entity: 'transactions', unit: 'paise',
-    description: 'Mean amount per transaction.',
-    signature: { measure: 'average' }, synonyms: ['average ticket size', 'mean transaction amount'],
+    description: 'Mean amount per successful transaction.',
+    signature: { measure: 'average' }, synonyms: ['average ticket size', 'mean transaction amount'], successfulOnly: true,
   },
 };
 

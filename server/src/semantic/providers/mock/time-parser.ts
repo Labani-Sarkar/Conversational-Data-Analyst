@@ -115,7 +115,10 @@ export function parseTime(t: string[], dataRange: TimeRange): TimeParse | null {
 
     // Q1–Q4 / "third quarter", with optional FY or calendar year
     const qMatch = /^q([1-4])$/.exec(w);
-    const q = qMatch ? Number(qMatch[1]) : ORDINAL_QUARTERS[w] && next === 'quarter' ? ORDINAL_QUARTERS[w]! : null;
+    const quarterN = w === 'quarter' ? parseCount(next) : null; // "quarter 3", "quarter three"
+    const q = qMatch ? Number(qMatch[1])
+      : ORDINAL_QUARTERS[w] && next === 'quarter' ? ORDINAL_QUARTERS[w]!
+      : quarterN !== null && quarterN <= 4 ? quarterN : null;
     if (q) {
       const after = i + (qMatch ? 1 : 2);
       const fy = parseFiscalYear(t, after);

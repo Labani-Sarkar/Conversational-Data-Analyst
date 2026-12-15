@@ -72,6 +72,14 @@ describe('structured extraction', () => {
     expect((await query('failed transactions by category')).filters).toEqual([{ field: 'transaction_status', values: ['failed'], exclude: false }]);
   });
 
+  it('excludes loan disbursements from transaction metrics unless a category is requested', async () => {
+    const excluded = { field: 'category', values: ['loan_disbursement'], exclude: true };
+    expect((await query('average transaction value by customer')).filters).toContainEqual(excluded);
+    expect((await query('transaction count by month except UPI')).filters).toContainEqual({ ...excluded, values: ['upi_payment', 'loan_disbursement'] });
+    expect((await query('disbursed amount by branch')).filters).toContainEqual({ field: 'category', values: ['loan_disbursement'], exclude: false });
+    expect((await query('transaction value by category')).filters.some((f) => f.field === 'category')).toBe(false);
+  });
+
   it('sorting and limits from superlatives and top-N', async () => {
     expect(await query('Which branch had the highest application volume?')).toMatchObject({ groupBy: ['branch'], sort: { by: 'metric', direction: 'desc' }, limit: 1 });
     expect(await query('which segment has the lowest approval rate')).toMatchObject({ sort: { direction: 'asc' }, limit: 1 });
@@ -144,6 +152,46 @@ describe('unsupported requests', () => {
     const r = await engine.parse(q);
     expect(r.kind).toBe('unsupported');
     if (r.kind === 'unsupported') expect(r.reason).toMatch(reason);
+  });
+});
+
+describe('unrecognised qualifiers are rejected, never silently dropped', () => {
+  it.each([
+    ['approval rate for women customers', /narrow customers by "women"/],
+    ['rejection rate for high risk customers', /narrow customers by "high risk"/],
+    ['monthly transaction value for premium customers in Mumbai', /narrow customers by "premium"/],
+    ['approval rate yesterday', /by month.*"yesterday"/],
+    ['transaction count by week', /by month.*"week"/],
+    ['approval rate by channel', /break approval rate down by "channel"/],
+    ['approval rate by quarter', /"quarter" couldn't be used/],
+    ['Top 5 customers by transaction value in Q3 and Q4', /"q4" couldn't be used/],
+    ['Top 5 customers by transaction value from Q3 to Q4', /"q4" couldn't be used/],
+  ])('"%s"', async (question, reason) => {
+    const r = await engine.parse(question);
+    expect(r.kind).toBe('unsupported');
+    if (r.kind === 'unsupported') {
+      expect(r.reason).toMatch(reason);
+      expect(r.suggestions.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('suggested alternatives are themselves answerable', async () => {
+    for (const q of ['approval rate for women customers', 'approval rate yesterday', 'approval rate by channel', 'approval rate by quarter']) {
+      const r = await engine.parse(q);
+      if (r.kind !== 'unsupported') throw new Error(q);
+      for (const s of r.suggestions) expect(await kindOf(s), s).toBe('query');
+    }
+  });
+
+  it.each([
+    'what is the rejection rate across our different branches',
+    'show me all the branches approval rates',
+    'loan approval rate by branch',
+    'total transaction value for each customer segment',
+    'transaction value by region and month',
+    'approval rate for Retail customers in Q3',
+  ])('neutral wording still answers: "%s"', async (question) => {
+    expect(await kindOf(question)).toBe('query');
   });
 });
 

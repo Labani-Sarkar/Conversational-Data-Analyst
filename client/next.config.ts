@@ -2,18 +2,14 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { NextConfig } from 'next';
 
-// Share the repo-root .env with the server workspace. Real env vars win.
+// Share the repo-root .env with the server workspace (server-side only: nothing here is NEXT_PUBLIC_). Real env vars win.
+// /api/* is forwarded by app/api/[...path]/route.ts, which attaches the API service token.
 const rootEnv = resolve(process.cwd(), '../.env');
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
-
-const apiUrl = process.env.API_URL ?? 'http://localhost:4000';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  async rewrites() {
-    return [{ source: '/api/:path*', destination: `${apiUrl}/api/:path*` }];
-  },
 };
 
 export default nextConfig;

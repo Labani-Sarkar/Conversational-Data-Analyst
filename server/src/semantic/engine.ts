@@ -17,29 +17,53 @@ export class IntentProviderError extends Error {
 }
 
 export interface IntentEngine {
+  /** Configured provider, e.g. "anthropic" or "mock". */
   readonly provider: string;
   readonly context: SemanticContext;
   parse(question: string): Promise<IntentResult>;
+  /** Like parse, also reporting which provider produced the result (differs after a fallback). */
+  parseWithSource(question: string): Promise<{ result: IntentResult; provider: string }>;
 }
 
-export function createIntentEngine(provider: IntentProvider, context: SemanticContext): IntentEngine {
+export interface IntentEngineOptions {
+  /** Used when the primary provider fails, times out or returns an invalid intent. */
+  fallback?: IntentProvider;
+  onFallback?(info: { from: string; to: string; error: IntentProviderError }): void;
+}
+
+export function createIntentEngine(provider: IntentProvider, context: SemanticContext, options: IntentEngineOptions = {}): IntentEngine {
+  const { fallback, onFallback } = options;
+
+  async function run(p: IntentProvider, question: string): Promise<IntentResult> {
+    let raw: unknown;
+    try {
+      raw = await p.parse(question, context);
+    } catch (err) {
+      throw new IntentProviderError(`Intent provider "${p.name}" failed`, String(err));
+    }
+    const parsed = IntentResultSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new IntentProviderError(`Intent provider "${p.name}" returned an invalid intent`, parsed.error.issues);
+    }
+    const result = parsed.data;
+    return result.kind === 'query' ? normalizeQuery(result.intent, result.assumptions, context) : result;
+  }
+
+  async function parseWithSource(question: string) {
+    try {
+      return { result: await run(provider, question), provider: provider.name };
+    } catch (err) {
+      if (!fallback || !(err instanceof IntentProviderError)) throw err;
+      onFallback?.({ from: provider.name, to: fallback.name, error: err });
+      return { result: await run(fallback, question), provider: `${fallback.name} (fallback from ${provider.name})` };
+    }
+  }
+
   return {
     provider: provider.name,
     context,
-    async parse(question) {
-      let raw: unknown;
-      try {
-        raw = await provider.parse(question, context);
-      } catch (err) {
-        throw new IntentProviderError(`Intent provider "${provider.name}" failed`, String(err));
-      }
-      const parsed = IntentResultSchema.safeParse(raw);
-      if (!parsed.success) {
-        throw new IntentProviderError(`Intent provider "${provider.name}" returned an invalid intent`, parsed.error.issues);
-      }
-      const result = parsed.data;
-      return result.kind === 'query' ? normalizeQuery(result.intent, result.assumptions, context) : result;
-    },
+    parseWithSource,
+    parse: async (question) => (await parseWithSource(question)).result,
   };
 }
 
@@ -85,9 +109,28 @@ export function normalizeQuery(input: QueryIntent, assumptions: readonly string[
     if (existing) existing.values = [...new Set([...existing.values, ...values])];
     else filters.push({ field: f.field, values: [...new Set(values)], exclude: f.exclude });
   }
-  if (metric.entity === 'transactions' && !filters.some((f) => f.field === 'transaction_status')) {
-    filters.push({ field: 'transaction_status', values: ['success'], exclude: false });
-    notes.push('Only successful transactions are included.');
+  if (metric.entity === 'transactions') {
+    const status = filters.find((f) => f.field === 'transaction_status');
+    const successOnly = status && !status.exclude && status.values.length === 1 && status.values[0] === 'success';
+    if (metric.successfulOnly && status && !successOnly) {
+      return unsupported(
+        `${metric.label} is only defined over successful transactions; failed, pending and reversed transactions have no settled value.`,
+        ['Failed transaction count by category', `${metric.label} by month`],
+      );
+    }
+    if (!status) {
+      filters.push({ field: 'transaction_status', values: ['success'], exclude: false });
+      notes.push('Only successful transactions are included.');
+    }
+    // Loan disbursements are bank-initiated credits mirroring sanctioned loan amounts; mixed into
+    // customer activity they dominate value and averages. Keep them out unless a category is asked for.
+    const includesCategory = filters.some((f) => f.field === 'category' && !f.exclude) || groupBy.includes('category');
+    if (!includesCategory) {
+      const excluded = filters.find((f) => f.field === 'category' && f.exclude);
+      if (!excluded) filters.push({ field: 'category', values: ['loan_disbursement'], exclude: true });
+      else if (!excluded.values.includes('loan_disbursement')) excluded.values.push('loan_disbursement');
+      notes.push('Loan disbursements are excluded (bank-initiated credits); ask about disbursements to include them.');
+    }
   }
 
   // Time: clip to available data; reject if nothing overlaps.

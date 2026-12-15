@@ -1,4 +1,4 @@
-import { ApiErrorSchema, ChatResponseSchema, type ChatRequest, type ChatResponse } from '@cda/shared';
+import { AnalyticsResponseSchema, ApiErrorSchema, type AnalyticsResponse } from '@cda/shared';
 
 export class ApiClientError extends Error {
   constructor(
@@ -10,23 +10,33 @@ export class ApiClientError extends Error {
   }
 }
 
-/** POST a question; validates the response against the shared contract. */
-export async function askQuestion(
-  req: ChatRequest,
-  fetchImpl: typeof fetch = fetch,
-): Promise<ChatResponse> {
-  const res = await fetchImpl('/api/chat', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(req),
-  });
-  const json: unknown = await res.json().catch(() => null);
+const UNAVAILABLE = 'The analytics service is unavailable right now. Please try again in a moment.';
 
-  if (!res.ok) {
-    const err = ApiErrorSchema.safeParse(json);
-    throw err.success
-      ? new ApiClientError(res.status, err.data.error.code, err.data.error.message)
-      : new ApiClientError(res.status, 'UNKNOWN', `Request failed (${res.status})`);
+/** POST a question to the analytics API; the response is validated against the shared contract. */
+export async function queryAnalytics(
+  question: string,
+  { signal, fetchImpl = fetch }: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+): Promise<AnalyticsResponse> {
+  let res: Response;
+  try {
+    res = await fetchImpl('/api/analytics/query', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question }),
+      signal: signal ?? null,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    throw new ApiClientError(0, 'NETWORK', 'Could not reach the analytics service. Check your connection and try again.');
   }
-  return ChatResponseSchema.parse(json);
+
+  const json: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    const apiError = ApiErrorSchema.safeParse(json);
+    if (apiError.success) throw new ApiClientError(res.status, apiError.data.error.code, apiError.data.error.message);
+    throw new ApiClientError(res.status, 'UNAVAILABLE', UNAVAILABLE);
+  }
+  const parsed = AnalyticsResponseSchema.safeParse(json);
+  if (!parsed.success) throw new ApiClientError(res.status, 'INVALID_RESPONSE', 'The server returned an unexpected response.');
+  return parsed.data;
 }

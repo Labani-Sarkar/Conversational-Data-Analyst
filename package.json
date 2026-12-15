@@ -1,0 +1,32 @@
+{
+  "name": "conversational-data-analyst",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build:shared": "npm run build -w @cda/shared",
+    "dev": "npm run build:shared && concurrently -k -n shared,server,client -c blue,green,magenta \"npm run dev -w @cda/shared\" \"npm run dev -w @cda/server\" \"npm run dev -w @cda/client\"",
+    "build": "npm run build --workspaces",
+    "start": "concurrently -k -n server,client -c green,magenta \"npm run start -w @cda/server\" \"npm run start -w @cda/client\"",
+    "typecheck": "npm run build:shared && npm run typecheck --workspaces",
+    "test": "npm run build:shared && vitest run",
+    "test:watch": "npm run build:shared && vitest",
+    "clean": "rm -rf shared/dist server/dist client/.next",
+    "db:reset": "npm run db:reset -w @cda/server",
+    "db:verify": "npm run db:verify -w @cda/server",
+    "intent": "npm run intent -w @cda/server --"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "concurrently": "^10.1.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
